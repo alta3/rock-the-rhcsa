@@ -6,9 +6,12 @@
 #   - if the setup had to switch NetworkManager on (the lab VMs ship with it masked),
 #     stops, disables and masks it again and removes the setup's config file.
 #     If NetworkManager was already running the network before the lab, it is left alone.
-# Never touches eth0, /etc/resolv.conf or the hostname. Safe to run more than once.
+#   - removes saved ens4 profile files if NetworkManager was already stopped (e.g. after a reboot)
+#   - removes the IPv6 setting for ens4 (/etc/sysctl.d/90-rhcsa-lab-ens4.conf)
+# Never touches eth0, /etc/resolv.conf, /etc/hosts or the hostname. Safe to run more than once.
 IFACE="ens4"
 LABCONF=/etc/NetworkManager/conf.d/90-rhcsa-lab-ens4-only.conf
+DADCONF=/etc/sysctl.d/90-rhcsa-lab-ens4.conf
 
 if systemctl is-active --quiet NetworkManager; then
   for c in "$IFACE" rhcsa-nmtui; do
@@ -22,18 +25,25 @@ if ip link show "$IFACE" >/dev/null 2>&1; then
   sudo ip link delete "$IFACE" && echo "Removed device $IFACE"
 fi
 
+# The IPv6 DAD setting for ens4 (from interface_setup.sh). The device is gone,
+# so only the file needs removing.
+sudo rm -f "$DADCONF"
+
 if [[ -f "$LABCONF" ]]; then
   # NetworkManager was not in charge before the lab: put it back the way it was.
   # Stopping it does not touch eth0, because the config above kept it unmanaged.
   sudo systemctl disable --now NetworkManager NetworkManager-wait-online NetworkManager-dispatcher &>/dev/null
   sudo systemctl mask NetworkManager &>/dev/null
   sudo rm -f "$LABCONF"
+  # After a reboot of the lab VM NetworkManager is stopped again at boot, so the
+  # nmcli delete above is skipped: remove the saved profiles by hand.
+  sudo rm -f /etc/NetworkManager/system-connections/{"$IFACE",rhcsa-nmtui}.nmconnection
   echo "NetworkManager stopped and masked again, as it was before the lab"
 else
   echo "NetworkManager was running before the lab, so it was left running"
 fi
 
-if [[ "$(hostnamectl hostname)" != "rhel-1" ]]; then
+if [[ "$(hostnamectl hostname)" != rhel-[12]* ]]; then
   echo "Note: the hostname is still '$(hostnamectl hostname)'. Set it back with: sudo hostnamectl set-hostname rhel-1"
 fi
 

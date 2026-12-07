@@ -1,5 +1,6 @@
 #!/bin/bash
-# interface_setup.sh (RH124 lab: Configure IP addresses and hostnames) - run on rhel-1 with sudo
+# interface_setup.sh (RH124 lab: Configure IP addresses and hostnames; RH134 lab:
+# Configure IPv6 addresses and hostname resolution) - run on rhel-1 with sudo
 # Creates the practice interface ens4 and its NetworkManager connection, also named ens4.
 # Re-running it resets ens4 to a blank state (no IP address, gateway or DNS).
 # Undo everything with interface_cleanup.sh.
@@ -11,6 +12,7 @@
 set -euo pipefail
 IFACE="ens4"
 LABCONF=/etc/NetworkManager/conf.d/90-rhcsa-lab-ens4-only.conf
+DADCONF=/etc/sysctl.d/90-rhcsa-lab-ens4.conf
 
 # Some lab images ship with NetworkManager masked, and their real network
 # interface (eth0) configured some other way. If we just start NetworkManager
@@ -48,7 +50,7 @@ done
 
 # Delete the old device if it still exists (an older version made it a dummy)
 if ip link show "$IFACE" >/dev/null 2>&1; then
-  sudo ip link delete "$IFACE" || true
+  sudo ip link delete "$IFACE" 2>/dev/null || true
 fi
 
 # Create a clean NetworkManager-managed bridge connection and device.
@@ -58,5 +60,13 @@ sudo nmcli connection add type bridge ifname "$IFACE" con-name "$IFACE" \
 
 # Bring it up so students can modify it during the lab
 sudo nmcli connection up "$IFACE"
+
+# IPv6: ens4 has no carrier, so duplicate address detection (DAD) never
+# finishes and every IPv6 address on it stays "tentative" (unusable; even
+# pinging it fails). Turn DAD off for ens4 only: now with sysctl -w, and in
+# sysctl.d so it is reapplied when the device is recreated. Addresses that
+# students add afterwards are usable straight away. Undone by interface_cleanup.sh.
+echo "net.ipv6.conf.$IFACE.accept_dad = 0" | sudo tee "$DADCONF" >/dev/null
+sudo sysctl -qw "net.ipv6.conf.$IFACE.accept_dad=0"
 
 echo "Lab setup complete!"
