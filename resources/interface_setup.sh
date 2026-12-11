@@ -53,6 +53,23 @@ if ip link show "$IFACE" >/dev/null 2>&1; then
   sudo ip link delete "$IFACE" 2>/dev/null || true
 fi
 
+# IPv6: ens4 has no carrier, so duplicate address detection (DAD) never
+# finishes and every IPv6 address on it stays "tentative" (unusable; even
+# pinging it fails). So turn DAD off for new devices, *before* ens4 is created.
+# Why "default" and not just ens4: the kernel gives a new device the "default"
+# value the moment it is created, so its addresses are never tentative. A
+# per-device setting (sysctl -w on ens4, or sysctl.d) is applied by udev only
+# after NetworkManager may already have added the addresses, and a device that
+# is deactivated and activated again (as nmtui does) comes back tentative at
+# random. Also written to sysctl.d so it survives a reboot.
+# Undone by interface_cleanup.sh.
+cat <<EOF | sudo tee "$DADCONF" >/dev/null
+# Created by the RHCSA lab setup (interface_setup.sh); removed by interface_cleanup.sh.
+net.ipv6.conf.default.accept_dad = 0
+net.ipv6.conf.$IFACE.accept_dad = 0
+EOF
+sudo sysctl -qw net.ipv6.conf.default.accept_dad=0
+
 # Create a clean NetworkManager-managed bridge connection and device.
 # No IP settings yet: the student adds them during the lab.
 sudo nmcli connection add type bridge ifname "$IFACE" con-name "$IFACE" \
@@ -60,13 +77,5 @@ sudo nmcli connection add type bridge ifname "$IFACE" con-name "$IFACE" \
 
 # Bring it up so students can modify it during the lab
 sudo nmcli connection up "$IFACE"
-
-# IPv6: ens4 has no carrier, so duplicate address detection (DAD) never
-# finishes and every IPv6 address on it stays "tentative" (unusable; even
-# pinging it fails). Turn DAD off for ens4 only: now with sysctl -w, and in
-# sysctl.d so it is reapplied when the device is recreated. Addresses that
-# students add afterwards are usable straight away. Undone by interface_cleanup.sh.
-echo "net.ipv6.conf.$IFACE.accept_dad = 0" | sudo tee "$DADCONF" >/dev/null
-sudo sysctl -qw "net.ipv6.conf.$IFACE.accept_dad=0"
 
 echo "Lab setup complete!"

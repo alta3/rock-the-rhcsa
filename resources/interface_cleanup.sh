@@ -7,7 +7,8 @@
 #     stops, disables and masks it again and removes the setup's config file.
 #     If NetworkManager was already running the network before the lab, it is left alone.
 #   - removes saved ens4 profile files if NetworkManager was already stopped (e.g. after a reboot)
-#   - removes the IPv6 setting for ens4 (/etc/sysctl.d/90-rhcsa-lab-ens4.conf)
+#   - removes the IPv6 DAD settings (/etc/sysctl.d/90-rhcsa-lab-ens4.conf) and sets
+#     net.ipv6.conf.default.accept_dad back to 1
 # Never touches eth0, /etc/resolv.conf, /etc/hosts or the hostname. Safe to run more than once.
 IFACE="ens4"
 LABCONF=/etc/NetworkManager/conf.d/90-rhcsa-lab-ens4-only.conf
@@ -25,8 +26,12 @@ if ip link show "$IFACE" >/dev/null 2>&1; then
   sudo ip link delete "$IFACE" && echo "Removed device $IFACE"
 fi
 
-# The IPv6 DAD setting for ens4 (from interface_setup.sh). The device is gone,
-# so only the file needs removing.
+# The IPv6 DAD settings (from interface_setup.sh). The ens4 device is gone, so
+# its setting needs no undoing; put the default for new devices back to 1 (the
+# kernel's own default) only if the lab's file was there to change it.
+if [[ -f "$DADCONF" ]]; then
+  sudo sysctl -qw net.ipv6.conf.default.accept_dad=1
+fi
 sudo rm -f "$DADCONF"
 
 if [[ -f "$LABCONF" ]]; then
